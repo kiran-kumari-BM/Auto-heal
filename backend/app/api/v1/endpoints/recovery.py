@@ -2,15 +2,71 @@
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import desc
 
 from app.database.database import SessionLocal
 from app.database.models import RecoveryResult
+from app.monitoring.recovery_controller import RecoveryController
 
 router = APIRouter(
     prefix="/recovery",
-    tags=["Recovery Results"],
+    tags=["Recovery Results & Decision Intelligence"],
 )
+
+
+class RecoveryPreviewRequest(BaseModel):
+    approval_request_id: Optional[int] = None
+    incident_id: Optional[int] = None
+    action: str = Field(default="restart_container")
+
+
+@router.post("/preview")
+def preview_recovery_action(body: RecoveryPreviewRequest):
+    """
+    Dry-run evaluation of a proposed recovery action.
+    Evaluates policy authorization, cooldown eligibility, container scope, concurrency locks,
+    expected downtime, blast radius, and pre-flight safety checks without mutating Docker state.
+    """
+    if body.approval_request_id is None and body.incident_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Either approval_request_id or incident_id must be provided for preview.",
+        )
+
+    session = SessionLocal()
+    try:
+        controller = RecoveryController()
+        return controller.preview(
+            session=session,
+            approval_request_id=body.approval_request_id,
+            incident_id=body.incident_id,
+            action=body.action,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Preview evaluation failed: {exc}")
+    finally:
+        session.close()
+
+
+@router.get("/preview/{approval_id}")
+def preview_approval_recovery(approval_id: int):
+    """Dry-run impact and safety preview for a specific pending or approved request."""
+    session = SessionLocal()
+    try:
+        controller = RecoveryController()
+        return controller.preview(
+            session=session,
+            approval_request_id=approval_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Preview evaluation failed: {exc}")
+    finally:
+        session.close()
 
 
 def _serialize_result(item: RecoveryResult) -> dict:

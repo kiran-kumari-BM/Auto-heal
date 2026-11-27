@@ -12,11 +12,14 @@ import {
   Activity,
   Layers,
   Terminal,
+  Shield,
+  Eye,
 } from 'lucide-react';
-import { getApprovals, decideApproval, executeApproval } from '../services/api';
-import { ApprovalRequest } from '../types';
+import { getApprovals, decideApproval, executeApproval, getRecoveryPreview } from '../services/api';
+import { ApprovalRequest, RecoveryPreviewResponse } from '../types';
 import { Badge } from '../components/common/Badge';
 import { ConfirmModal } from '../components/common/ConfirmModal';
+import { RecoveryPreviewModal } from '../components/common/RecoveryPreviewModal';
 import { useConnection } from '../context/ConnectionContext';
 import { useToast } from '../context/ToastContext';
 
@@ -40,6 +43,43 @@ export const RecoveryCenter: React.FC = () => {
   const [executingApproval, setExecutingApproval] = useState<ApprovalRequest | null>(null);
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
   const [executionResult, setExecutionResult] = useState<any | null>(null);
+
+  // Recovery Preview Modal State
+  const [previewModal, setPreviewModal] = useState<{
+    isOpen: boolean;
+    approval: ApprovalRequest | null;
+    previewData: RecoveryPreviewResponse | null;
+    loading: boolean;
+    canProceedToExecute: boolean;
+  }>({
+    isOpen: false,
+    approval: null,
+    previewData: null,
+    loading: false,
+    canProceedToExecute: false,
+  });
+
+  const handleOpenPreview = async (approval: ApprovalRequest, forExecution: boolean = false) => {
+    setPreviewModal({
+      isOpen: true,
+      approval,
+      previewData: null,
+      loading: true,
+      canProceedToExecute: forExecution,
+    });
+    try {
+      const data = await getRecoveryPreview(approval.id);
+      setPreviewModal((prev) => ({
+        ...prev,
+        previewData: data,
+        loading: false,
+      }));
+    } catch (err: any) {
+      console.error('Failed to load recovery preview', err);
+      addToast('error', 'Preview Error', err.response?.data?.detail || err.message || 'Failed to fetch preview');
+      setPreviewModal((prev) => ({ ...prev, loading: false }));
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -250,6 +290,14 @@ export const RecoveryCenter: React.FC = () => {
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
                         <button
+                          onClick={() => handleOpenPreview(req, false)}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-xs font-medium cursor-pointer transition-colors flex items-center gap-1"
+                          title="Dry-run safety & impact preview"
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                          Preview
+                        </button>
+                        <button
                           onClick={() => handleOpenDecision(req, 'approved')}
                           className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-medium cursor-pointer transition-colors"
                         >
@@ -318,13 +366,23 @@ export const RecoveryCenter: React.FC = () => {
                       {req.decision_reason || 'Approved'}
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <button
-                        onClick={() => setExecutingApproval(req)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-slate-950 font-bold text-xs shadow-md shadow-cyan-500/20 cursor-pointer transition-all ml-auto"
-                      >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        Execute Recovery
-                      </button>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleOpenPreview(req, true)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 font-medium text-xs cursor-pointer transition-colors"
+                          title="Dry-run safety & impact preview"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Impact Preview
+                        </button>
+                        <button
+                          onClick={() => handleOpenPreview(req, true)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-slate-950 font-bold text-xs shadow-md shadow-cyan-500/20 cursor-pointer transition-all"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          Execute Recovery
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -458,6 +516,20 @@ export const RecoveryCenter: React.FC = () => {
           onClose={() => !isExecuting && setExecutingApproval(null)}
         />
       )}
+
+      {/* Recovery Intelligence & Impact Preview Modal */}
+      <RecoveryPreviewModal
+        isOpen={previewModal.isOpen}
+        onClose={() => setPreviewModal((prev) => ({ ...prev, isOpen: false }))}
+        preview={previewModal.previewData}
+        loading={previewModal.loading}
+        showProceedButton={previewModal.canProceedToExecute && previewModal.approval?.status === 'approved'}
+        onProceed={() => {
+          if (previewModal.approval) {
+            setExecutingApproval(previewModal.approval);
+          }
+        }}
+      />
     </div>
   );
 };

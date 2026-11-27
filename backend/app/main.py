@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.endpoints.analytics import router as analytics_router
 from app.api.v1.endpoints.approvals import router as approvals_router
 from app.api.v1.endpoints.audit import router as audit_router
 from app.api.v1.endpoints.demo import router as demo_router
@@ -122,6 +123,7 @@ app.include_router(approvals_router, prefix="/api/v1")
 app.include_router(recovery_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
+app.include_router(analytics_router, prefix="/api/v1")
 app.include_router(demo_router, prefix="/api/v1/demo", tags=["Demo Lab"])
 
 

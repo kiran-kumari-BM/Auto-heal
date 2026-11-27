@@ -224,3 +224,191 @@ export interface DemoStatusResponse {
     health_after?: string;
   } | null;
 }
+
+export interface SafetyCheck {
+  name: string;
+  status: 'passed' | 'failed' | 'warning';
+  details: string;
+}
+
+export interface BlastRadiusInfo {
+  risk_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  direct_dependents: Array<{
+    name: string;
+    compose_service?: string;
+    status?: string;
+    impact: string;
+  }>;
+  project_peers: Array<{
+    name: string;
+    compose_service?: string;
+    impact: string;
+  }>;
+  shared_network_peers: Array<{
+    name: string;
+    shared_networks: string[];
+    dependency_status: string;
+    impact: string;
+  }>;
+  critical_services_in_environment: Array<{
+    name: string;
+    service?: string;
+    project?: string;
+    status: string;
+    reason?: string;
+  }>;
+}
+
+export interface RecoveryPreviewResponse {
+  incident_id: number | null;
+  target_container: string;
+  container_id: string | null;
+  proposed_recovery_action: string;
+  policy_authorization_result: 'PERMITTED' | 'REJECTED';
+  policy_name: string | null;
+  required_approval_status: 'REQUIRED' | 'NOT_REQUIRED';
+  current_approval_status: string;
+  cooldown_eligibility: {
+    eligible: boolean;
+    remaining_cooldown_seconds: number;
+    attempts_used: number;
+    max_attempts: number;
+    window_seconds: number;
+  };
+  container_scope_validation: {
+    authorized: boolean;
+    project: string;
+    service: string;
+  };
+  expected_service_impact: string;
+  potential_downtime: string;
+  safety_checks: SafetyCheck[];
+  can_execute: boolean;
+  rejection_reason: string | null;
+  all_rejection_reasons: string[];
+  explanation: string;
+  blast_radius: BlastRadiusInfo;
+  is_dry_run: boolean;
+}
+
+export interface TopologyNode {
+  id: string;
+  full_id: string;
+  name: string;
+  image: string | null;
+  status: string;
+  running: boolean;
+  compose_project: string | null;
+  compose_service: string | null;
+  networks: string[];
+  is_critical: boolean;
+  critical_reason: string | null;
+  is_authorized_target: boolean;
+}
+
+export interface TopologyRelationship {
+  source: string;
+  target: string;
+  type: 'explicit_dependency' | 'compose_project' | 'docker_network';
+  confidence: 'confirmed' | 'unknown_application_dependency';
+  label: string;
+  description: string;
+}
+
+export interface TopologyResponse {
+  total_nodes: number;
+  nodes: TopologyNode[];
+  relationships: TopologyRelationship[];
+  timestamp: string | null;
+}
+
+export interface BlastRadiusResponse {
+  container_name: string;
+  container_id?: string;
+  compose_project?: string | null;
+  compose_service?: string | null;
+  is_authorized_target?: boolean;
+  is_critical?: boolean;
+  risk_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  direct_dependents: Array<{
+    name: string;
+    compose_service?: string;
+    status?: string;
+    impact: string;
+  }>;
+  project_peers: Array<{
+    name: string;
+    compose_service?: string;
+    impact: string;
+  }>;
+  shared_network_peers: Array<{
+    name: string;
+    shared_networks: string[];
+    dependency_status: string;
+    impact: string;
+  }>;
+  critical_services_in_environment: Array<{
+    name: string;
+    service?: string;
+    project?: string;
+    status: string;
+    reason?: string;
+  }>;
+  summary: string;
+}
+
+export interface AnalyticsSummary {
+  total_incidents: number;
+  resolved_incidents: number;
+  open_incidents: number;
+  incident_resolution_rate: number;
+  total_recovery_attempts: number;
+  successful_recoveries: number;
+  failed_recoveries: number;
+  recovery_success_rate: number;
+  mean_time_to_recovery_seconds: number;
+  mean_recovery_execution_seconds: number;
+  mean_approval_latency_seconds: number;
+}
+
+export interface RecoveryAnalyticsResponse {
+  summary: AnalyticsSummary;
+  container_distribution: Array<{
+    container_name: string;
+    incidents: number;
+    recoveries: number;
+    resolved: number;
+  }>;
+  metric_distribution: Array<{
+    metric: string;
+    count: number;
+  }>;
+  trend: Array<{
+    time: string;
+    incidents: number;
+    recoveries: number;
+  }>;
+  has_data: boolean;
+}
+
+export interface TimelineEvent {
+  phase: string;
+  event_type: string;
+  timestamp: string;
+  actor: string;
+  title: string;
+  description: string;
+  severity?: string;
+  approval_id?: number;
+  recovery_id?: number;
+  action?: string;
+  status?: string;
+}
+
+export interface IncidentTimelineResponse {
+  incident_id: number;
+  container_name: string;
+  status: string;
+  event_count: number;
+  timeline: TimelineEvent[];
+}

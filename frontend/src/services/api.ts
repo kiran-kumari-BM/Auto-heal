@@ -3,15 +3,20 @@ import {
   ApprovalListResponse,
   AuditEvent,
   AuditEventsResponse,
+  BlastRadiusResponse,
   Container,
   IncidentDiagnosis,
   IncidentListResponse,
+  IncidentTimelineResponse,
   InfrastructureSummary,
+  RecoveryAnalyticsResponse,
   RecoveryPolicy,
+  RecoveryPreviewResponse,
   RecoveryResult,
   RecoveryResultsResponse,
   TelemetryHistoryResponse,
   TelemetrySnapshotResponse,
+  TopologyResponse,
 } from '../types';
 
 const api = axios.create({
@@ -156,6 +161,37 @@ export const startDemoScenario = async (scenarioId: string): Promise<any> => {
 
 export const resetDemoState = async (): Promise<any> => {
   const res = await api.post('/api/v1/demo/reset');
+  return res.data;
+};
+
+export const getRecoveryPreview = async (
+  target: number | { approval_request_id?: number; incident_id?: number; action?: string }
+): Promise<RecoveryPreviewResponse> => {
+  if (typeof target === 'number') {
+    const res = await api.get(`/api/v1/recovery/preview/${target}`);
+    return res.data;
+  }
+  const res = await api.post('/api/v1/recovery/preview', target);
+  return res.data;
+};
+
+export const getTopology = async (): Promise<TopologyResponse> => {
+  const res = await api.get('/api/v1/infrastructure/topology');
+  return res.data;
+};
+
+export const getBlastRadius = async (containerName: string): Promise<BlastRadiusResponse> => {
+  const res = await api.get(`/api/v1/infrastructure/blast-radius/${encodeURIComponent(containerName)}`);
+  return res.data;
+};
+
+export const getRecoveryAnalytics = async (): Promise<RecoveryAnalyticsResponse> => {
+  const res = await api.get('/api/v1/analytics/recovery');
+  return res.data;
+};
+
+export const getIncidentTimeline = async (incidentId: number): Promise<IncidentTimelineResponse> => {
+  const res = await api.get(`/api/v1/incidents/${incidentId}/timeline`);
   return res.data;
 };
 

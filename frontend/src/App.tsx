@@ -11,6 +11,7 @@ import { RecoveryHistory } from './pages/RecoveryHistory';
 import { AuditLogs } from './pages/AuditLogs';
 import { Policies } from './pages/Policies';
 import { DemoLab } from './pages/DemoLab';
+import { Analytics } from './pages/Analytics';
 import { Settings } from './pages/Settings';
 
 export const App: React.FC = () => {
@@ -25,6 +26,7 @@ export const App: React.FC = () => {
           <Route path="diagnosis" element={<Diagnosis />} />
           <Route path="recovery-center" element={<RecoveryCenter />} />
           <Route path="recovery-history" element={<RecoveryHistory />} />
+          <Route path="analytics" element={<Analytics />} />
           <Route path="audit-logs" element={<AuditLogs />} />
           <Route path="policies" element={<Policies />} />
           <Route path="demo-lab" element={<DemoLab />} />

@@ -1,8 +1,10 @@
 
 import json
+import logging
 import os
 import time
 from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
 from urllib.error import URLError
 from urllib.request import urlopen
 
@@ -12,12 +14,16 @@ from docker.errors import DockerException, NotFound
 from app.database.models import (
     ApprovalRequest,
     AuditEvent,
+    ContainerRecoveryLock,
     Incident,
     RecoveryPolicy,
     RecoveryResult,
 )
 from app.monitoring.approval_service import ApprovalService
 from app.monitoring.container_lock import ContainerLockManager
+from app.monitoring.topology_service import topology_service
+
+logger = logging.getLogger("autoheal.recovery")
 
 ALLOWED_ACTIONS = {"restart_container"}
 
@@ -100,8 +106,16 @@ class RecoveryController:
         container,
         attempts: int = 15,
         interval: float = 2.0,
+        required_consecutive_healthy: int = 3,
     ) -> str:
-        """Wait for the application to become healthy after restart."""
+        """
+        Wait for sustained application health after restart.
+        Requires consecutive healthy samples across the observation period
+        so that temporary success is not mistaken for sustained recovery.
+        """
+        target_consecutive = min(required_consecutive_healthy, max(1, attempts))
+        consecutive_healthy = 0
+
         for _ in range(attempts):
             try:
                 container.reload()
@@ -110,10 +124,14 @@ class RecoveryController:
                     health = self._health_check(container)
 
                     if health == "healthy":
-                        return "healthy"
+                        consecutive_healthy += 1
+                        if consecutive_healthy >= target_consecutive:
+                            return "healthy"
+                    else:
+                        consecutive_healthy = 0
 
             except DockerException:
-                pass
+                consecutive_healthy = 0
 
             if interval > 0:
                 time.sleep(interval)
@@ -530,3 +548,288 @@ class RecoveryController:
                     client.close()
                 except Exception:
                     pass
+
+    def preview(
+        self,
+        session,
+        approval_request_id: Optional[int] = None,
+        incident_id: Optional[int] = None,
+        action: str = "restart_container",
+    ) -> Dict[str, Any]:
+        """
+        Performs a comprehensive, non-mutating dry-run evaluation of a proposed recovery.
+        Evaluates policy authorization, cooldown eligibility, container scope, concurrency
+        locks, expected downtime, blast radius, and pre-flight safety checks.
+        NEVER executes Docker actions or mutates database state.
+        """
+        approval: Optional[ApprovalRequest] = None
+        incident: Optional[Incident] = None
+        policy: Optional[RecoveryPolicy] = None
+
+        container_id: Optional[str] = None
+        container_name: Optional[str] = None
+        proposed_action: str = action
+
+        safety_checks: List[Dict[str, Any]] = []
+        failed_reasons: List[str] = []
+
+        # 1. Resolve Target Context
+        if approval_request_id is not None:
+            approval = (
+                session.query(ApprovalRequest)
+                .filter(ApprovalRequest.id == approval_request_id)
+                .first()
+            )
+            if not approval:
+                raise ValueError(f"Approval request #{approval_request_id} not found.")
+
+            container_id = approval.container_id
+            container_name = approval.container_name
+            proposed_action = approval.action
+            incident_id = approval.incident_id
+
+            if approval.policy_id:
+                policy = (
+                    session.query(RecoveryPolicy)
+                    .filter(RecoveryPolicy.id == approval.policy_id)
+                    .first()
+                )
+
+        if incident_id is not None:
+            incident = (
+                session.query(Incident)
+                .filter(Incident.id == incident_id)
+                .first()
+            )
+            if incident and not container_id:
+                container_id = incident.container_id
+                container_name = incident.container_name
+
+        if not policy and container_id:
+            policy = (
+                session.query(RecoveryPolicy)
+                .filter(
+                    RecoveryPolicy.action == proposed_action,
+                    RecoveryPolicy.enabled == True,
+                )
+                .first()
+            )
+
+        # Safety Check 1: Action Allowlist
+        action_allowed = proposed_action in ALLOWED_ACTIONS
+        safety_checks.append({
+            "name": "Action Allowlist",
+            "status": "passed" if action_allowed else "failed",
+            "details": (
+                f"Action '{proposed_action}' is permitted by control plane allowlist."
+                if action_allowed
+                else f"Action '{proposed_action}' is forbidden."
+            ),
+        })
+        if not action_allowed:
+            failed_reasons.append(f"Action '{proposed_action}' is not in the recovery allowlist.")
+
+        # Safety Check 2: Incident Status
+        incident_valid = incident is not None and incident.status == "open"
+        incident_details = (
+            f"Incident #{incident.id} is active (status: {incident.status}, metric: {incident.metric_name})."
+            if incident_valid
+            else ("Incident does not exist or has already been resolved." if incident else "Incident not found.")
+        )
+        safety_checks.append({
+            "name": "Incident Status",
+            "status": "passed" if incident_valid else "failed",
+            "details": incident_details,
+        })
+        if not incident_valid:
+            failed_reasons.append("Incident does not exist or is not open.")
+
+        # Safety Check 3: Policy Authorization
+        policy_valid = policy is not None and policy.enabled and policy.action == proposed_action
+        safety_checks.append({
+            "name": "Policy Authorization",
+            "status": "passed" if policy_valid else "failed",
+            "details": (
+                f"Policy '{policy.policy_name}' (ID: {policy.id}) authorizes '{proposed_action}'."
+                if policy_valid
+                else "No active, enabled policy authorizes this action for the target container."
+            ),
+        })
+        if not policy_valid:
+            failed_reasons.append("Recovery policy is missing, disabled, or does not authorize this action.")
+
+        # Safety Check 4: Container Scope Validation (Read-only Docker metadata inspect)
+        container_scoped = False
+        container_running = False
+        docker_inspect_details = "Container not inspected"
+        try:
+            client = docker.from_env()
+            container = client.containers.get(container_id or container_name)
+            container_running = (container.status == "running")
+            labels = container.labels or {}
+
+            is_project_match = (labels.get("com.docker.compose.project") == AUTHORIZED_COMPOSE_PROJECT)
+            is_service_match = (labels.get("com.docker.compose.service") == AUTHORIZED_COMPOSE_SERVICE)
+
+            container_scoped = is_project_match and is_service_match and container_running
+            if container_scoped:
+                docker_inspect_details = (
+                    f"Verified: {container.name} is running in authorized project '{AUTHORIZED_COMPOSE_PROJECT}' "
+                    f"(service '{AUTHORIZED_COMPOSE_SERVICE}')."
+                )
+            else:
+                docker_inspect_details = (
+                    f"Scope rejection: project='{labels.get('com.docker.compose.project')}', "
+                    f"service='{labels.get('com.docker.compose.service')}', state='{container.status}'. "
+                    f"Only {AUTHORIZED_COMPOSE_PROJECT}/{AUTHORIZED_COMPOSE_SERVICE} is authorized."
+                )
+            client.close()
+        except Exception as exc:
+            docker_inspect_details = f"Cannot inspect Docker container: {exc}"
+            container_scoped = False
+
+        safety_checks.append({
+            "name": "Container Scope Validation",
+            "status": "passed" if container_scoped else "failed",
+            "details": docker_inspect_details,
+        })
+        if not container_scoped:
+            failed_reasons.append(docker_inspect_details)
+
+        # Safety Check 5: Container Concurrency Lock Check
+        now = datetime.now(timezone.utc)
+        active_lock = None
+        if container_id:
+            active_lock = (
+                session.query(ContainerRecoveryLock)
+                .filter(
+                    ContainerRecoveryLock.container_id == container_id,
+                    ContainerRecoveryLock.expires_at > now,
+                )
+                .first()
+            )
+
+        is_unlocked = (active_lock is None)
+        lock_details = "Container is unlocked; ready to acquire recovery lease."
+        if not is_unlocked:
+            rem_lease = max(0, int((active_lock.expires_at - now).total_seconds()))
+            lock_details = f"Container locked by approval #{active_lock.approval_request_id} ({rem_lease}s remaining)."
+            failed_reasons.append(lock_details)
+
+        safety_checks.append({
+            "name": "Container Concurrency Lock",
+            "status": "passed" if is_unlocked else "failed",
+            "details": lock_details,
+        })
+
+        # Safety Check 6: Cooldown & Rate Limits
+        cooldown_seconds = policy.cooldown_seconds if policy else 300
+        max_attempts = policy.max_attempts if policy else 1
+        cooldown_start = now - timedelta(seconds=cooldown_seconds)
+
+        recent_attempts = []
+        if container_id:
+            all_attempts = (
+                session.query(RecoveryResult)
+                .filter(
+                    RecoveryResult.container_id == container_id,
+                    RecoveryResult.action == proposed_action,
+                )
+                .all()
+            )
+            for att in all_attempts:
+                att_time = att.started_at
+                if att_time is not None:
+                    if att_time.tzinfo is None:
+                        att_time = att_time.replace(tzinfo=timezone.utc)
+                    if att_time >= cooldown_start:
+                        recent_attempts.append(att)
+
+        attempts_used = len(recent_attempts)
+        limit_reached = attempts_used >= max_attempts
+        remaining_cooldown = 0
+        if limit_reached and recent_attempts:
+            recent_attempts.sort(key=lambda x: x.started_at, reverse=True)
+            most_rec = recent_attempts[0].started_at
+            if most_rec.tzinfo is None:
+                most_rec = most_rec.replace(tzinfo=timezone.utc)
+            remaining_cooldown = max(0, int(cooldown_seconds - (now - most_rec).total_seconds()))
+
+        cooldown_eligible = not limit_reached
+        cooldown_details = (
+            f"Within rate limits: {attempts_used}/{max_attempts} attempts used in {cooldown_seconds}s window."
+            if cooldown_eligible
+            else f"Cooldown active: {attempts_used}/{max_attempts} attempts used. Retry in {remaining_cooldown}s."
+        )
+        safety_checks.append({
+            "name": "Cooldown & Rate Limits",
+            "status": "passed" if cooldown_eligible else "failed",
+            "details": cooldown_details,
+        })
+        if not cooldown_eligible:
+            failed_reasons.append(cooldown_details)
+
+        # Safety Check 7: Approval Status (if evaluating an existing approval)
+        approval_status = approval.status if approval else "not_requested"
+        if approval:
+            is_ready_for_execution = (approval.status == "approved")
+            app_status_display = "passed" if is_ready_for_execution else ("warning" if approval.status == "pending" else "failed")
+            app_details = f"Approval #{approval.id} is approved by SRE operator; ready for execution." if is_ready_for_execution else f"Approval status is '{approval.status}'."
+            safety_checks.append({
+                "name": "Approval State",
+                "status": app_status_display,
+                "details": app_details,
+            })
+            if not is_ready_for_execution and approval.status != "pending":
+                failed_reasons.append(f"Approval #{approval.id} has terminal status '{approval.status}' and cannot be re-executed.")
+
+        # Compute Blast Radius
+        blast_radius = topology_service.calculate_blast_radius(container_name or "autoheal-target")
+
+        can_execute = len(failed_reasons) == 0 and (approval is None or approval.status in ("approved", "pending"))
+
+        explanation = (
+            f"Recovery action '{proposed_action}' is fully authorized and safe to execute on {container_name}. "
+            "All pre-flight safety gates have passed: action allowlist, policy authorization, scope validation, "
+            "concurrency lock availability, and rate limits."
+            if can_execute
+            else f"Recovery action cannot be executed. Failed safety checks: {'; '.join(failed_reasons)}"
+        )
+
+        return {
+            "incident_id": incident.id if incident else None,
+            "target_container": container_name,
+            "container_id": container_id[:12] if container_id else None,
+            "proposed_recovery_action": proposed_action,
+            "policy_authorization_result": "PERMITTED" if policy_valid else "REJECTED",
+            "policy_name": policy.policy_name if policy else None,
+            "required_approval_status": "REQUIRED" if (policy and policy.requires_approval) else "NOT_REQUIRED",
+            "current_approval_status": approval_status,
+            "cooldown_eligibility": {
+                "eligible": cooldown_eligible,
+                "remaining_cooldown_seconds": remaining_cooldown,
+                "attempts_used": attempts_used,
+                "max_attempts": max_attempts,
+                "window_seconds": cooldown_seconds,
+            },
+            "container_scope_validation": {
+                "authorized": container_scoped,
+                "project": AUTHORIZED_COMPOSE_PROJECT,
+                "service": AUTHORIZED_COMPOSE_SERVICE,
+            },
+            "expected_service_impact": "Temporary container termination and restart. Active TCP connections and in-flight HTTP requests will be interrupted. In-memory state will be refreshed.",
+            "potential_downtime": "Estimated 3 to 8 seconds for container restart and 3 consecutive HTTP health checks.",
+            "safety_checks": safety_checks,
+            "can_execute": can_execute,
+            "rejection_reason": failed_reasons[0] if failed_reasons else None,
+            "all_rejection_reasons": failed_reasons,
+            "explanation": explanation,
+            "blast_radius": {
+                "risk_level": blast_radius.get("risk_level", "LOW"),
+                "direct_dependents": blast_radius.get("direct_dependents", []),
+                "project_peers": blast_radius.get("project_peers", []),
+                "shared_network_peers": blast_radius.get("shared_network_peers", []),
+                "critical_services_in_environment": blast_radius.get("critical_services_in_environment", []),
+            },
+            "is_dry_run": True,
+        }

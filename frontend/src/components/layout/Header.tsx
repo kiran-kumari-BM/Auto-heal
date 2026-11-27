@@ -11,6 +11,7 @@ const routeTitles: Record<string, { title: string; subtitle: string }> = {
   '/diagnosis': { title: 'AI Root Cause Diagnosis', subtitle: 'Automated diagnostic engine and evidence analysis' },
   '/recovery-center': { title: 'Remediation & Recovery', subtitle: 'Approval-gated single-use safe container recovery' },
   '/recovery-history': { title: 'Recovery Execution History', subtitle: 'Past recovery executions, pre/post health verification, and durations' },
+  '/analytics': { title: 'Recovery Analytics & MTTR', subtitle: 'Mean time to recovery, success rates, and fleet resilience metrics' },
   '/audit-logs': { title: 'System Audit Trail', subtitle: 'Append-only immutable record of all operational actions and state transitions' },
   '/policies': { title: 'Self-Healing Policies', subtitle: 'Automated remediation rules, attempt budgets, and cooldown constraints' },
   '/demo-lab': { title: 'Demo Lab & Fault Injection', subtitle: 'Bounded simulation environment for live hackathon demonstration' },
