@@ -1,0 +1,31 @@
+# AutoHeal Controlled Demonstration Environment
+# Dedicated isolated target service for autonomous self-healing testing.
+# IMPORTANT: Does not touch or depend on RideNow Redis or PostgreSQL.
+
+version: "3.8"
+
+services:
+  target-service:
+    container_name: autoheal-target
+    image: autoheal-target-service
+    ports:
+      - "8001:8001"
+    labels:
+      com.docker.compose.project: "autoheal"
+      com.docker.compose.service: "target-service"
+    environment:
+      - PORT=8001
+      - MAX_MEMORY_MB=128
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    restart: unless-stopped
+    networks:
+      - autoheal-net
+
+networks:
+  autoheal-net:
+    name: autoheal_default
+    driver: bridge

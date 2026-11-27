@@ -1,0 +1,162 @@
+import axios from 'axios';
+import {
+  ApprovalListResponse,
+  AuditEvent,
+  AuditEventsResponse,
+  Container,
+  IncidentDiagnosis,
+  IncidentListResponse,
+  InfrastructureSummary,
+  RecoveryPolicy,
+  RecoveryResult,
+  RecoveryResultsResponse,
+  TelemetryHistoryResponse,
+  TelemetrySnapshotResponse,
+} from '../types';
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || '',
+  timeout: 15000,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+export const checkHealth = async () => {
+  const res = await api.get('/health');
+  return res.data;
+};
+
+export const getInfrastructureSummary = async (): Promise<InfrastructureSummary> => {
+  const res = await api.get('/api/v1/infrastructure/summary');
+  return res.data;
+};
+
+export const getContainers = async (): Promise<{ total: number; containers: Container[] }> => {
+  const res = await api.get('/api/v1/infrastructure/containers');
+  return res.data;
+};
+
+export const getTelemetrySnapshot = async (): Promise<TelemetrySnapshotResponse> => {
+  const res = await api.get('/api/v1/telemetry/snapshot');
+  return res.data;
+};
+
+export const getTelemetryHistory = async (params?: {
+  container_name?: string;
+  minutes?: number;
+  limit?: number;
+}): Promise<TelemetryHistoryResponse> => {
+  const res = await api.get('/api/v1/telemetry/history', { params });
+  return res.data;
+};
+
+export const getIncidents = async (params?: {
+  status?: string;
+  limit?: number;
+}): Promise<IncidentListResponse> => {
+  const queryParams = { ...params };
+  if (!queryParams.status) {
+    queryParams.status = 'all';
+  }
+  const res = await api.get('/api/v1/incidents/', { params: queryParams });
+  return res.data;
+};
+
+export const getIncidentDiagnosis = async (incidentId: number): Promise<IncidentDiagnosis> => {
+  const res = await api.get(`/api/v1/incidents/${incidentId}/diagnosis`);
+  return res.data;
+};
+
+export const getApprovals = async (
+  status: string = 'all',
+  limit: number = 100
+): Promise<ApprovalListResponse> => {
+  const res = await api.get('/api/v1/approvals/', { params: { status, limit } });
+  return res.data;
+};
+
+export const requestApproval = async (
+  incidentId: number,
+  action: string = 'restart_container'
+): Promise<any> => {
+  const res = await api.post(`/api/v1/approvals/request/${incidentId}`, { action });
+  return res.data;
+};
+
+export const decideApproval = async (
+  requestId: number,
+  decision: 'approved' | 'rejected',
+  reason: string
+): Promise<any> => {
+  const res = await api.post(`/api/v1/approvals/${requestId}/decision`, { decision, reason });
+  return res.data;
+};
+
+export const executeApproval = async (requestId: number): Promise<any> => {
+  const res = await api.post(`/api/v1/approvals/${requestId}/execute`);
+  return res.data;
+};
+
+export const getRecoveryResults = async (params?: {
+  container_name?: string;
+  incident_id?: number;
+  status?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<RecoveryResultsResponse> => {
+  const res = await api.get('/api/v1/recovery/results', { params });
+  return res.data;
+};
+
+export const getRecoveryResult = async (resultId: number): Promise<RecoveryResult> => {
+  const res = await api.get(`/api/v1/recovery/results/${resultId}`);
+  return res.data;
+};
+
+export const getAuditEvents = async (params?: {
+  event_type?: string;
+  resource_type?: string;
+  resource_id?: string;
+  container_reference?: string;
+  incident_id?: number;
+  from_date?: string;
+  to_date?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<AuditEventsResponse> => {
+  const res = await api.get('/api/v1/audit/events', { params });
+  return res.data;
+};
+
+export const getAuditEvent = async (eventId: number): Promise<AuditEvent> => {
+  const res = await api.get(`/api/v1/audit/events/${eventId}`);
+  return res.data;
+};
+
+export const getPolicies = async (): Promise<{ count: number; policies: RecoveryPolicy[] }> => {
+  const res = await api.get('/api/v1/policies/');
+  return res.data;
+};
+
+export const getDemoScenarios = async (): Promise<{ target: string; scenarios: import('../types').DemoScenario[] }> => {
+  const res = await api.get('/api/v1/demo/scenarios');
+  return res.data;
+};
+
+export const getDemoStatus = async (): Promise<import('../types').DemoStatusResponse> => {
+  const res = await api.get('/api/v1/demo/status');
+  return res.data;
+};
+
+export const startDemoScenario = async (scenarioId: string): Promise<any> => {
+  const res = await api.post(`/api/v1/demo/scenarios/${scenarioId}/start`);
+  return res.data;
+};
+
+export const resetDemoState = async (): Promise<any> => {
+  const res = await api.post('/api/v1/demo/reset');
+  return res.data;
+};
+
+export default api;
