@@ -4,7 +4,7 @@ import os
 import subprocess
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.request import Request, urlopen
 
 import docker
@@ -64,21 +64,153 @@ DEMO_SCENARIOS = [
 class DemoService:
     """
     Manages safe, bounded, isolated demonstration scenarios exclusively on
-    the dedicated autoheal-target container.
+    the dedicated autoheal-target container with complete lifecycle management.
     """
 
     def __init__(self):
         self.active_scenario: Optional[str] = None
-        self.active_scenario_start: Optional[datetime] = None
+        self.scenario_status: str = "IDLE"  # "IDLE", "RUNNING", "COMPLETED", "FAILED"
+        self.scenario_started_at: Optional[datetime] = None
+        self.scenario_duration_seconds: int = 0
+        self.last_completed_scenario: Optional[str] = None
 
     def list_scenarios(self) -> List[Dict[str, Any]]:
         return DEMO_SCENARIOS
 
+    def is_stress_process_running(self, container) -> bool:
+        """Inspect container process table to verify whether a stress workload is actively running."""
+        try:
+            top_data = container.top()
+            processes = top_data.get("Processes", [])
+            titles = top_data.get("Titles", [])
+            cmd_idx = titles.index("CMD") if "CMD" in titles else -1
+
+            for proc in processes:
+                cmd = proc[cmd_idx] if cmd_idx != -1 and cmd_idx < len(proc) else (proc[-1] if proc else "")
+                # Any non-uvicorn process running python or bytearray stress code
+                if "uvicorn" not in cmd and any(marker in cmd for marker in ("python", "bytearray", "stress", "iter(")):
+                    return True
+            return False
+        except Exception as exc:
+            logger.debug("Could not inspect processes in %s: %s", TARGET_CONTAINER_NAME, exc)
+            return False
+
+    def check_application_health(self) -> Tuple[str, Dict[str, Any]]:
+        """Query HTTP health endpoint exclusively on autoheal-target port 8001."""
+        try:
+            url = f"http://127.0.0.1:{TARGET_PORT}/health"
+            req = Request(url, headers={"User-Agent": "AutoHeal-Demo-Monitor"})
+            with urlopen(req, timeout=2) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                return data.get("status", "unknown"), data
+        except Exception as exc:
+            return "unhealthy", {"error": str(exc)}
+
+    def _cleanup_target_environment(self, container=None) -> bool:
+        """
+        Clean up ONLY the dedicated autoheal-target container.
+        Never touches RideNow Redis, PostgreSQL, or other infrastructure.
+        """
+        # 1. Remove demo recovery failure flag
+        if os.path.exists(DEMO_FAILURE_FLAG_PATH):
+            try:
+                os.remove(DEMO_FAILURE_FLAG_PATH)
+            except OSError:
+                pass
+
+        # 2. Reset in-memory simulation in autoheal-target via HTTP POST /reset
+        try:
+            url = f"http://127.0.0.1:{TARGET_PORT}/reset"
+            req = Request(url, data=b"", headers={"User-Agent": "AutoHeal-Demo-Service"}, method="POST")
+            with urlopen(req, timeout=3) as resp:
+                pass
+        except Exception as exc:
+            logger.debug("Could not call /reset on autoheal-target: %s", exc)
+
+        # 3. Terminate any lingering Python exec stress loops inside autoheal-target
+        try:
+            if not container:
+                client = docker.from_env()
+                container = client.containers.get(TARGET_CONTAINER_NAME)
+            if container and container.status == "running":
+                kill_cmd = (
+                    "python3 -c \"import psutil; [p.kill() for p in psutil.process_iter() "
+                    "if p.pid != 1 and 'uvicorn' not in ' '.join(p.cmdline()) and 'python' in p.name()]\""
+                )
+                container.exec_run(kill_cmd)
+        except Exception as exc:
+            logger.debug("Could not kill lingering stress processes in %s: %s", TARGET_CONTAINER_NAME, exc)
+
+        # 4. Verify application health after cleanup
+        health, _ = self.check_application_health()
+        return health == "healthy"
+
+    def reconcile_lifecycle(self, container=None) -> Dict[str, Any]:
+        """
+        Reconcile scenario lifecycle:
+        - Check elapsed duration vs configured duration.
+        - Verify actual physical workload state inside autoheal-target (do not rely solely on time).
+        - Transition RUNNING -> COMPLETED when duration has elapsed and workload is no longer running.
+        """
+        now = datetime.now(timezone.utc)
+
+        if self.scenario_status == "RUNNING" and self.active_scenario and self.scenario_started_at:
+            elapsed = (now - self.scenario_started_at).total_seconds()
+            remaining = max(0, int(self.scenario_duration_seconds - elapsed))
+
+            # Determine if physical workload is still actively running in container
+            workload_active = False
+            if container:
+                if self.active_scenario in ("high_cpu", "high_memory"):
+                    workload_active = self.is_stress_process_running(container)
+                elif self.active_scenario == "app_health_failure":
+                    health, _ = self.check_application_health()
+                    workload_active = (health == "unhealthy")
+                elif self.active_scenario == "recovery_failure":
+                    workload_active = os.path.exists(DEMO_FAILURE_FLAG_PATH)
+
+            # Scenario duration has elapsed
+            if elapsed >= self.scenario_duration_seconds:
+                # If workload is still running, check if it's an endpoint simulation that should be auto-cleared
+                if self.active_scenario in ("app_health_failure", "recovery_failure"):
+                    self._cleanup_target_environment(container)
+                    workload_active = False
+
+                if not workload_active:
+                    self.scenario_status = "COMPLETED"
+                    self.last_completed_scenario = self.active_scenario
+                    self.active_scenario = None
+                    return {
+                        "scenario_status": "COMPLETED",
+                        "remaining_seconds": 0,
+                        "workload_running": False,
+                    }
+                else:
+                    # Duration expired but stress process is still finishing
+                    return {
+                        "scenario_status": "RUNNING",
+                        "remaining_seconds": 0,
+                        "workload_running": True,
+                    }
+            else:
+                return {
+                    "scenario_status": "RUNNING",
+                    "remaining_seconds": remaining,
+                    "workload_running": workload_active,
+                }
+
+        return {
+            "scenario_status": self.scenario_status,
+            "remaining_seconds": 0,
+            "workload_running": False,
+        }
+
     def get_status(self, session) -> Dict[str, Any]:
-        """Query real container health, latest telemetry, and incident state."""
+        """Query real container health, latest telemetry, and incident state with reconciled lifecycle."""
         container_online = False
         container_id = None
         container_state = "offline"
+        container = None
 
         # Check Docker container state
         try:
@@ -90,20 +222,14 @@ class DemoService:
         except Exception:
             pass
 
+        # Reconcile scenario lifecycle before building response
+        lifecycle = self.reconcile_lifecycle(container)
+
         # Check HTTP health endpoint on port 8001
         app_health = "unreachable"
         app_details = {}
         if container_online:
-            try:
-                url = f"http://127.0.0.1:{TARGET_PORT}/health"
-                req = Request(url, headers={"User-Agent": "AutoHeal-Demo-Monitor"})
-                with urlopen(req, timeout=2) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    app_health = data.get("status", "unknown")
-                    app_details = data
-            except Exception as exc:
-                app_health = "unhealthy"
-                app_details = {"error": str(exc)}
+            app_health, app_details = self.check_application_health()
 
         # Query latest metric for autoheal-target
         latest_metric = (
@@ -153,6 +279,12 @@ class DemoService:
             "application_health": app_health,
             "application_details": app_details,
             "active_scenario": self.active_scenario,
+            "scenario_status": lifecycle["scenario_status"],
+            "scenario_started_at": self.scenario_started_at.isoformat() if self.scenario_started_at else None,
+            "scenario_duration_seconds": self.scenario_duration_seconds,
+            "scenario_remaining_seconds": lifecycle["remaining_seconds"],
+            "workload_running": lifecycle["workload_running"],
+            "last_completed_scenario": self.last_completed_scenario,
             "recovery_failure_simulated": recovery_failure_simulated,
             "latest_telemetry": {
                 "cpu_percent": latest_metric.cpu_percent if latest_metric else 0.0,
@@ -192,7 +324,10 @@ class DemoService:
         }
 
     def start_scenario(self, session, scenario_id: str) -> Dict[str, Any]:
-        """Trigger an isolated, bounded fault scenario exclusively on autoheal-target."""
+        """
+        Trigger an isolated, bounded fault scenario exclusively on autoheal-target.
+        Enforces scenario isolation, prevents overlapping executions, and cleans up baseline.
+        """
         scenario = next((s for s in DEMO_SCENARIOS if s["id"] == scenario_id), None)
         if not scenario:
             raise ValueError(f"Unknown demonstration scenario: {scenario_id}")
@@ -205,47 +340,61 @@ class DemoService:
         except Exception as exc:
             raise ValueError(f"Cannot access target container: {exc}")
 
+        # Check for scenario overlap: Prevent starting if another scenario is still RUNNING
+        lifecycle = self.reconcile_lifecycle(container)
+        if lifecycle["scenario_status"] == "RUNNING" and self.active_scenario:
+            raise ValueError(
+                f"Cannot start scenario: '{self.active_scenario}' is currently RUNNING with "
+                f"{lifecycle['remaining_seconds']}s remaining. Wait for completion or click Reset."
+            )
+
+        # Enforce Scenario Isolation: Clean up only autoheal-target environment before launching
+        self._cleanup_target_environment(container)
+
         now = datetime.now(timezone.utc)
+        duration = scenario.get("duration_seconds", 45)
+
         self.active_scenario = scenario_id
-        self.active_scenario_start = now
+        self.scenario_status = "RUNNING"
+        self.scenario_started_at = now
+        self.scenario_duration_seconds = duration
 
-        if scenario_id == "high_cpu":
-            # Run a bounded CPU stress process inside autoheal-target for 35s
-            duration = scenario.get("duration_seconds", 35)
-            cmd = (
-                f"python3 -c \"import time; end=time.time()+{duration}; "
-                "v=0; [None for _ in iter(lambda: time.time() > end, True) if not [None for _ in range(10000)]]\""
-            )
-            container.exec_run(cmd, detach=True)
-            logger.info("Started bounded CPU workload inside %s for %ds", TARGET_CONTAINER_NAME, duration)
+        try:
+            if scenario_id == "high_cpu":
+                # Run a bounded CPU stress process inside autoheal-target for 35s
+                cmd = (
+                    f"python3 -c \"import time; end=time.time()+{duration}; "
+                    "v=0; [None for _ in iter(lambda: time.time() > end, True) if not [None for _ in range(10000)]]\""
+                )
+                container.exec_run(cmd, detach=True)
+                logger.info("Started bounded CPU workload inside %s for %ds", TARGET_CONTAINER_NAME, duration)
 
-        elif scenario_id == "high_memory":
-            # Allocate 420 MB bytearray inside autoheal-target for 45s
-            duration = scenario.get("duration_seconds", 45)
-            cmd = (
-                f"python3 -c \"import time; buf=bytearray(420 * 1024 * 1024); "
-                f"time.sleep({duration})\""
-            )
-            container.exec_run(cmd, detach=True)
-            logger.info("Allocated 420MB memory buffer inside %s for %ds", TARGET_CONTAINER_NAME, duration)
+            elif scenario_id == "high_memory":
+                # Allocate 420 MB bytearray inside autoheal-target for 45s
+                cmd = (
+                    f"python3 -c \"import time; buf=bytearray(420 * 1024 * 1024); "
+                    f"time.sleep({duration})\""
+                )
+                container.exec_run(cmd, detach=True)
+                logger.info("Allocated 420MB memory buffer inside %s for %ds", TARGET_CONTAINER_NAME, duration)
 
-        elif scenario_id == "app_health_failure":
-            # Call /simulate/unhealthy endpoint on port 8001
-            try:
+            elif scenario_id == "app_health_failure":
+                # Call /simulate/unhealthy endpoint on port 8001
                 url = f"http://127.0.0.1:{TARGET_PORT}/simulate/unhealthy"
                 req = Request(url, data=b"", headers={"User-Agent": "AutoHeal-Demo-Service"}, method="POST")
                 with urlopen(req, timeout=3) as resp:
                     pass
-            except Exception as exc:
-                logger.warning("Error invoking /simulate/unhealthy: %s", exc)
 
-        elif scenario_id == "recovery_failure":
-            # Touch persistent demo failure flag
-            try:
+            elif scenario_id == "recovery_failure":
+                # Set persistent demo failure flag
                 with open(DEMO_FAILURE_FLAG_PATH, "w") as f:
                     f.write(f"simulated_recovery_failure at {now.isoformat()}\n")
-            except Exception as exc:
-                logger.error("Failed to set demo failure flag: %s", exc)
+
+        except Exception as exc:
+            self.scenario_status = "FAILED"
+            self.active_scenario = None
+            logger.error("Failed to start scenario %s: %s", scenario_id, exc)
+            raise RuntimeError(f"Workload execution failed: {exc}")
 
         # Audit event recording
         session.add(
@@ -259,6 +408,7 @@ class DemoService:
                     "scenario_name": scenario["name"],
                     "description": scenario["description"],
                     "target": TARGET_CONTAINER_NAME,
+                    "duration_seconds": duration,
                 }),
                 timestamp=now,
             )
@@ -268,42 +418,33 @@ class DemoService:
         return {
             "status": "started",
             "scenario": scenario,
+            "scenario_status": "RUNNING",
+            "scenario_duration_seconds": duration,
+            "scenario_remaining_seconds": duration,
             "started_at": now.isoformat(),
             "target": TARGET_CONTAINER_NAME,
         }
 
     def reset(self, session) -> Dict[str, Any]:
-        """Reset all active demonstration scenarios and simulations on autoheal-target."""
+        """
+        Reset all active demonstration scenarios and simulations exclusively on autoheal-target.
+        Restores target container and dashboard to a healthy baseline.
+        """
         self.active_scenario = None
-        self.active_scenario_start = None
+        self.scenario_status = "IDLE"
+        self.scenario_started_at = None
+        self.scenario_duration_seconds = 0
 
-        # Remove recovery failure simulation flag
-        if os.path.exists(DEMO_FAILURE_FLAG_PATH):
-            try:
-                os.remove(DEMO_FAILURE_FLAG_PATH)
-            except OSError:
-                pass
-
-        # Reset in-memory simulation in autoheal-target via HTTP
-        try:
-            url = f"http://127.0.0.1:{TARGET_PORT}/reset"
-            req = Request(url, data=b"", headers={"User-Agent": "AutoHeal-Demo-Service"}, method="POST")
-            with urlopen(req, timeout=3) as resp:
-                pass
-        except Exception:
-            pass
-
-        # Kill any lingering Python exec stress loops inside autoheal-target
+        # Perform complete environment cleanup on autoheal-target
+        client = None
+        container = None
         try:
             client = docker.from_env()
             container = client.containers.get(TARGET_CONTAINER_NAME)
-            kill_cmd = (
-                "python3 -c \"import psutil, os; [p.kill() for p in psutil.process_iter() "
-                "if p.pid != 1 and 'python3' in p.name()]\""
-            )
-            container.exec_run(kill_cmd)
         except Exception:
             pass
+
+        restored_healthy = self._cleanup_target_environment(container)
 
         now = datetime.now(timezone.utc)
         session.add(
@@ -315,6 +456,7 @@ class DemoService:
                 details=json.dumps({
                     "message": "All demonstration scenarios and fault injections reset.",
                     "target": TARGET_CONTAINER_NAME,
+                    "restored_healthy": restored_healthy,
                 }),
                 timestamp=now,
             )
@@ -323,6 +465,8 @@ class DemoService:
 
         return {
             "status": "reset",
+            "scenario_status": "IDLE",
+            "application_health": "healthy" if restored_healthy else "unhealthy",
             "message": f"Demonstration state reset for {TARGET_CONTAINER_NAME}.",
             "timestamp": now.isoformat(),
         }

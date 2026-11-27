@@ -189,6 +189,12 @@ export interface DemoStatusResponse {
   application_health: string;
   application_details: Record<string, any>;
   active_scenario: string | null;
+  scenario_status: 'IDLE' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  scenario_started_at: string | null;
+  scenario_duration_seconds: number;
+  scenario_remaining_seconds: number;
+  workload_running: boolean;
+  last_completed_scenario: string | null;
   recovery_failure_simulated: boolean;
   latest_telemetry: {
     cpu_percent: number;

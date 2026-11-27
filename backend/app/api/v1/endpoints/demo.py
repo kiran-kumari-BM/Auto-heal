@@ -36,7 +36,9 @@ def start_demo_scenario(scenario_id: str, db: Session = Depends(get_db)):
     try:
         return demo_service.start_scenario(db, scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        err_msg = str(exc)
+        status_code = 409 if "currently RUNNING" in err_msg else 400
+        raise HTTPException(status_code=status_code, detail=err_msg)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to start scenario: {exc}")
 

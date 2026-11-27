@@ -39,7 +39,7 @@ export const DemoLab: React.FC = () => {
   const [isResetting, setIsResetting] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Poll demo status every 5 seconds while on this page
+  // Poll demo status: 2s while running for smooth countdown, otherwise 5s
   useEffect(() => {
     let mounted = true;
 
@@ -62,12 +62,13 @@ export const DemoLab: React.FC = () => {
     };
 
     loadData();
-    const interval = setInterval(loadData, 5000);
+    const pollInterval = status?.scenario_status === 'RUNNING' ? 2000 : 5000;
+    const interval = setInterval(loadData, pollInterval);
     return () => {
       mounted = false;
       clearInterval(interval);
     };
-  }, [refreshKey]);
+  }, [refreshKey, status?.scenario_status]);
 
   const handleStartScenario = async () => {
     if (!selectedScenario) return;
@@ -141,6 +142,41 @@ export const DemoLab: React.FC = () => {
         </button>
       </div>
 
+      {/* Active Lifecycle Alert Banner */}
+      {status?.scenario_status === 'RUNNING' && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs font-mono text-amber-300">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+            <span>
+              Fault Scenario <strong className="text-white font-bold">{status.active_scenario}</strong> is currently RUNNING inside {status.target_container}.
+              Workload active: <strong className="text-amber-200">{status.workload_running ? 'YES' : 'Winding Down'}</strong>.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 bg-amber-500/20 px-3 py-1 rounded-xl border border-amber-500/40 text-amber-200 font-bold">
+            <Clock className="w-3.5 h-3.5" />
+            <span>{status.scenario_remaining_seconds}s remaining</span>
+          </div>
+        </div>
+      )}
+
+      {status?.scenario_status === 'COMPLETED' && (
+        <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs font-mono text-emerald-300">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>
+              Scenario <strong className="text-white font-bold">{status.last_completed_scenario}</strong> completed.
+              Workload has terminated and container metrics returned to baseline.
+            </span>
+          </div>
+          <button
+            onClick={handleReset}
+            className="px-3 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/40 rounded-lg transition-colors cursor-pointer"
+          >
+            Reset to Idle
+          </button>
+        </div>
+      )}
+
       {/* Target Container Identity & Real-Time Status Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono text-xs">
         {/* Container Status */}
@@ -151,14 +187,14 @@ export const DemoLab: React.FC = () => {
             {status?.target_container || 'autoheal-target'}
           </div>
           <div className="mt-2 text-[11px] text-slate-400 flex justify-between">
-            <span>State:</span>
+            <span>Docker State:</span>
             <Badge variant={status?.container_online ? 'success' : 'danger'}>
               {status?.container_state.toUpperCase() || 'UNKNOWN'}
             </Badge>
           </div>
         </div>
 
-        {/* Application Health */}
+        {/* Application Health (Independent from scenario) */}
         <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
           <div className="text-slate-400">Port 8001 HTTP Health:</div>
           <div className="text-sm font-bold mt-1 flex items-center gap-1.5 font-sans">
@@ -173,42 +209,83 @@ export const DemoLab: React.FC = () => {
             )}
           </div>
           <div className="mt-2 text-[11px] text-slate-400 flex justify-between">
-            <span>Active Scenario:</span>
-            <span className={status?.active_scenario ? 'text-amber-400 font-bold' : 'text-slate-500'}>
-              {status?.active_scenario || 'IDLE'}
+            <span>HTTP Status:</span>
+            <span className={status?.application_health === 'healthy' ? 'text-emerald-300' : 'text-rose-300'}>
+              {status?.application_health === 'healthy' ? '200 OK' : '503 / Degraded'}
             </span>
           </div>
         </div>
 
-        {/* Live CPU % */}
+        {/* Scenario Lifecycle & Countdown */}
         <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-          <div className="text-slate-400">Telemetry CPU %:</div>
-          <div
-            className={`text-2xl font-bold mt-1 ${
-              (status?.latest_telemetry?.cpu_percent || 0) >= 80 ? 'text-rose-400' : 'text-cyan-400'
-            }`}
-          >
-            {status?.latest_telemetry?.cpu_percent.toFixed(2) || '0.00'}%
+          <div className="flex items-center justify-between text-slate-400">
+            <span>Scenario Lifecycle:</span>
+            <Badge
+              variant={
+                status?.scenario_status === 'RUNNING'
+                  ? 'warning'
+                  : status?.scenario_status === 'COMPLETED'
+                  ? 'success'
+                  : status?.scenario_status === 'FAILED'
+                  ? 'danger'
+                  : 'neutral'
+              }
+            >
+              {status?.scenario_status || 'IDLE'}
+            </Badge>
+          </div>
+          <div className="text-sm font-bold mt-1 font-sans text-white truncate">
+            {status?.active_scenario
+              ? status.active_scenario
+              : status?.last_completed_scenario
+              ? `Last: ${status.last_completed_scenario}`
+              : 'Idle (Ready)'}
           </div>
           <div className="mt-2 text-[11px] text-slate-400 flex justify-between">
-            <span>Threshold:</span>
-            <span className="text-slate-300">80.0% (Warning)</span>
+            {status?.scenario_status === 'RUNNING' ? (
+              <>
+                <span>Countdown:</span>
+                <span className="text-amber-400 font-bold">{status.scenario_remaining_seconds}s left</span>
+              </>
+            ) : (
+              <>
+                <span>Workload:</span>
+                <span className={status?.workload_running ? 'text-amber-400' : 'text-slate-500'}>
+                  {status?.workload_running ? '● Active' : '○ Inactive'}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Live Memory % */}
+        {/* Live Docker Telemetry Metrics */}
         <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
-          <div className="text-slate-400">Telemetry Memory %:</div>
-          <div
-            className={`text-2xl font-bold mt-1 ${
-              (status?.latest_telemetry?.memory_percent || 0) >= 80 ? 'text-rose-400' : 'text-purple-400'
-            }`}
-          >
-            {status?.latest_telemetry?.memory_percent.toFixed(2) || '0.00'}%
+          <div className="text-slate-400">Docker Live Metrics:</div>
+          <div className="flex items-baseline justify-between mt-1 font-mono">
+            <div>
+              <span className="text-[10px] text-slate-400 block">CPU:</span>
+              <span
+                className={`text-lg font-bold ${
+                  (status?.latest_telemetry?.cpu_percent || 0) >= 80 ? 'text-rose-400' : 'text-cyan-400'
+                }`}
+              >
+                {status?.latest_telemetry?.cpu_percent.toFixed(2) || '0.00'}%
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] text-slate-400 block">Memory:</span>
+              <span
+                className={`text-lg font-bold ${
+                  (status?.latest_telemetry?.memory_percent || 0) >= 80 ? 'text-rose-400' : 'text-purple-400'
+                }`}
+              >
+                {status?.latest_telemetry?.memory_percent.toFixed(2) || '0.00'}%
+              </span>
+            </div>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400 flex justify-between">
-            <span>Limit:</span>
-            <span className="text-slate-300">512 MB (Cgroup)</span>
+          <div className="mt-2 text-[10px] text-slate-400 flex justify-between border-t border-slate-800/80 pt-1">
+            <span>Warn: 80%</span>
+            <span>Limit: 512MB</span>
           </div>
         </div>
       </div>
@@ -371,11 +448,25 @@ export const DemoLab: React.FC = () => {
 
               <div className="pt-2 border-t border-slate-800/60 flex items-center justify-end">
                 <button
+                  disabled={status?.scenario_status === 'RUNNING'}
                   onClick={() => setSelectedScenario(scen)}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-mono font-medium transition-all cursor-pointer"
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-medium transition-all ${
+                    status?.scenario_status === 'RUNNING'
+                      ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-60'
+                      : 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer'
+                  }`}
+                  title={
+                    status?.scenario_status === 'RUNNING'
+                      ? `Scenario '${status.active_scenario}' is currently running`
+                      : 'Inject fault scenario into autoheal-target'
+                  }
                 >
                   <Play className="w-3.5 h-3.5" />
-                  Inject Fault Scenario
+                  {status?.scenario_status === 'RUNNING' && status?.active_scenario === scen.id
+                    ? `Running (${status.scenario_remaining_seconds}s)`
+                    : status?.scenario_status === 'RUNNING'
+                    ? 'Workload Locked'
+                    : 'Inject Fault Scenario'}
                 </button>
               </div>
             </div>
