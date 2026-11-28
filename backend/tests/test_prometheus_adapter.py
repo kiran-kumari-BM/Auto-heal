@@ -105,3 +105,25 @@ def test_metrics_endpoint_exposes_prometheus_format():
     assert resp.status_code == 200
     assert "autoheal_container_cpu_percent" in resp.text
     assert 'container_name="autoheal-target"' in resp.text
+
+
+def test_external_website_prometheus_parser():
+    from app.adapters.prometheus.external_scraper import ExternalWebsiteCollector
+
+    sample = """
+# HELP process_cpu_seconds_total Total user and system CPU time spent in seconds.
+# TYPE process_cpu_seconds_total counter
+process_cpu_seconds_total 14.25
+# HELP process_resident_memory_bytes Resident memory size in bytes.
+# TYPE process_resident_memory_bytes gauge
+process_resident_memory_bytes 104857600
+# HELP http_requests_total Total HTTP requests
+# TYPE http_requests_total counter
+http_requests_total{method="GET",status="200"} 120
+http_requests_total{method="POST",status="200"} 30
+"""
+    parsed = ExternalWebsiteCollector.parse_prometheus_text(sample)
+    assert parsed["process_cpu_seconds_total"] == 14.25
+    assert parsed["process_resident_memory_bytes"] == 104857600.0
+    assert parsed["http_requests_total"] == 150.0
+

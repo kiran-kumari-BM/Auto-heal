@@ -5,6 +5,7 @@ import {
   AuditEventsResponse,
   BlastRadiusResponse,
   Container,
+  ExternalTarget,
   IncidentDiagnosis,
   IncidentListResponse,
   IncidentTimelineResponse,
@@ -193,6 +194,30 @@ export const getRecoveryAnalytics = async (): Promise<RecoveryAnalyticsResponse>
 export const getIncidentTimeline = async (incidentId: number): Promise<IncidentTimelineResponse> => {
   const res = await api.get(`/api/v1/incidents/${incidentId}/timeline`);
   return res.data;
+};
+
+export const getExternalTargets = async (): Promise<{ total: number; targets: ExternalTarget[] }> => {
+  const res = await api.get('/api/v1/external-targets');
+  return res.data;
+};
+
+export const createExternalTarget = async (payload: {
+  name: string;
+  metrics_url: string;
+  environment: string;
+  memory_limit_mb: number;
+}): Promise<ExternalTarget> => {
+  const res = await api.post('/api/v1/external-targets', payload);
+  return res.data;
+};
+
+export const testExternalTarget = async (id: number): Promise<any> => {
+  const res = await api.post(`/api/v1/external-targets/${id}/test`);
+  return res.data;
+};
+
+export const deleteExternalTarget = async (id: number): Promise<void> => {
+  await api.delete(`/api/v1/external-targets/${id}`);
 };
 
 export default api;

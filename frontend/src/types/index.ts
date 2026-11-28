@@ -412,3 +412,22 @@ export interface IncidentTimelineResponse {
   event_count: number;
   timeline: TimelineEvent[];
 }
+
+export interface ExternalTarget {
+  id: number;
+  name: string;
+  metrics_url: string;
+  environment: string;
+  memory_limit_mb: number;
+  enabled: boolean;
+  last_status: string;
+  last_latency_ms: number | null;
+  last_scraped_at: string | null;
+  last_error: string | null;
+  latest_metrics: {
+    cpu_percent: number;
+    memory_percent: number;
+    memory_usage_bytes: number;
+    timestamp: string;
+  } | null;
+}

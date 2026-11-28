@@ -347,3 +347,26 @@ class ContainerRecoveryLock(Base):
     )
 
 
+class ExternalTarget(Base):
+    __tablename__ = "external_targets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    metrics_url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    environment: Mapped[str] = mapped_column(String(50), default="production", nullable=False)
+    memory_limit_mb: Mapped[int] = mapped_column(Integer, default=512, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    last_status: Mapped[str] = mapped_column(String(20), default="unknown", nullable=False)
+    last_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_scraped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+

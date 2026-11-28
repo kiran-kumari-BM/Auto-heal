@@ -43,6 +43,7 @@ services:
     volumes:
       - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infrastructure/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - ./infrastructure/prometheus/targets:/etc/prometheus/targets:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     labels:

@@ -31,8 +31,9 @@ async def alertmanager_webhook(request: Request):
 
             event = AuditEvent(
                 event_type=f"alertmanager_{status}",
+                resource_type="alert",
+                resource_id=container,
                 actor="alertmanager",
-                target=container,
                 details=json.dumps({
                     "alertname": alert_name,
                     "status": status,

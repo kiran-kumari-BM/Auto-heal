@@ -1,6 +1,8 @@
 from fastapi import APIRouter, HTTPException
 
 from app.adapters.docker.discovery import DockerDiscovery
+from app.database.database import SessionLocal
+from app.database.models import ExternalTarget
 from app.monitoring.topology_service import topology_service
 
 router = APIRouter(
@@ -15,6 +17,35 @@ def get_containers():
     try:
         discovery = DockerDiscovery()
         containers = discovery.discover_containers()
+
+        # Also include registered Prometheus-embedded deployed websites
+        try:
+            session = SessionLocal()
+            try:
+                ext_targets = (
+                    session.query(ExternalTarget)
+                    .filter(ExternalTarget.enabled == True)  # noqa: E712
+                    .all()
+                )
+                for t in ext_targets:
+                    is_up = t.last_status == "up"
+                    containers.append({
+                        "id": f"website-{t.id}",
+                        "name": t.name,
+                        "image": t.metrics_url,
+                        "status": "running" if is_up else t.last_status,
+                        "running": is_up,
+                        "created_at": t.created_at.isoformat() if t.created_at else None,
+                        "discovered_at": t.last_scraped_at.isoformat() if t.last_scraped_at else None,
+                        "compose_project": "deployed-websites",
+                        "compose_service": t.environment,
+                        "networks": {},
+                    })
+            finally:
+                session.close()
+        except Exception:
+            pass
+
         return {
             "total": len(containers),
             "containers": containers,

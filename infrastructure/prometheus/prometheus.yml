@@ -35,3 +35,9 @@ scrape_configs:
       - targets: ["host.docker.internal:8000"]
         labels:
           service: "autoheal-control-plane"
+
+  - job_name: "deployed-websites"
+    file_sd_configs:
+      - files:
+          - "/etc/prometheus/targets/external_websites.json"
+        refresh_interval: 5s

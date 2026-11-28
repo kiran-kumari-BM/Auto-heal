@@ -4,6 +4,7 @@ import os
 from datetime import datetime, timezone
 from app.monitoring.detector import detect_anomalies
 from app.adapters.docker.telemetry import DockerTelemetry
+from app.adapters.prometheus.external_scraper import ExternalWebsiteCollector
 from app.adapters.prometheus.telemetry import PrometheusTelemetry
 from app.database.database import SessionLocal
 from app.database.models import ContainerMetric
@@ -89,53 +90,71 @@ class TelemetryWorker:
         )
 
         try:
-            docker_collector = await asyncio.to_thread(DockerTelemetry)
+            if source_mode == "docker":
+                docker_collector = await asyncio.to_thread(DockerTelemetry)
 
             while not self.stop_event.is_set():
                 try:
                     records = []
-                    used_source = "docker"
+                    used_source = None
 
                     if source_mode in ("prometheus", "auto"):
                         try:
-                            prom_records = await asyncio.to_thread(
+                            records = await asyncio.to_thread(
                                 prom_collector.collect
                             )
-                            if prom_records:
-                                records = prom_records
+                            if records:
                                 used_source = "prometheus"
-                        except Exception as prom_exc:
-                            logger.debug(
-                                "Prometheus ingestion unavailable, falling back to Docker cgroup: %s",
-                                prom_exc,
+                        except Exception as exc:
+                            logger.warning(
+                                "Prometheus collection failed: %s", exc
                             )
 
-                    if not records:
+                    if source_mode == "auto" and not records:
+                        if docker_collector is None:
+                            docker_collector = await asyncio.to_thread(
+                                DockerTelemetry
+                            )
+
+                    if source_mode in ("docker", "auto") and not records:
+                        if docker_collector is None:
+                            raise RuntimeError(
+                                "Docker telemetry source is not initialized"
+                            )
                         records = await asyncio.to_thread(
                             docker_collector.collect
                         )
                         used_source = "docker"
 
-                    await asyncio.to_thread(
-                        self._save_metrics,
-                        records,
-                    )
+                    if source_mode not in ("prometheus", "docker", "auto"):
+                        raise ValueError(
+                            f"Unsupported TELEMETRY_SOURCE: {source_mode}"
+                        )
+
+                    # Collect readings from any registered external deployed websites
+                    def _collect_external():
+                        ext_session = SessionLocal()
+                        try:
+                            return ExternalWebsiteCollector().collect(ext_session)
+                        finally:
+                            ext_session.close()
+
+                    ext_records = await asyncio.to_thread(_collect_external)
+                    if ext_records:
+                        records = list(records) + ext_records
+
+                    if records:
+                        await asyncio.to_thread(self._save_metrics, records)
 
                     logger.info(
                         "Telemetry cycle completed via %s: %s containers",
-                        used_source,
-                        len([
-                            record for record in records
-                            if "error" not in record
-                        ]),
+                        used_source or source_mode,
+                        sum(1 for r in records if "error" not in r),
                     )
 
                 except Exception:
-                    logger.exception(
-                        "Telemetry collection cycle failed"
-                    )
+                    logger.exception("Telemetry collection cycle failed")
 
-                # Wait 10 seconds, or stop immediately on shutdown.
                 try:
                     await asyncio.wait_for(
                         self.stop_event.wait(),
