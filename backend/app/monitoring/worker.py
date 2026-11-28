@@ -1,8 +1,10 @@
 import asyncio
 import logging
+import os
 from datetime import datetime, timezone
 from app.monitoring.detector import detect_anomalies
 from app.adapters.docker.telemetry import DockerTelemetry
+from app.adapters.prometheus.telemetry import PrometheusTelemetry
 from app.database.database import SessionLocal
 from app.database.models import ContainerMetric
 
@@ -76,21 +78,43 @@ class TelemetryWorker:
             session.close()
 
     async def run(self):
-        collector = None
+        docker_collector = None
+        prom_collector = PrometheusTelemetry()
+        source_mode = os.getenv("TELEMETRY_SOURCE", "prometheus").lower()
 
         logger.info(
-            "Starting Docker telemetry worker: interval=%s seconds",
+            "Starting telemetry worker: source=%s, interval=%s seconds",
+            source_mode,
             self.interval,
         )
 
         try:
-            collector = await asyncio.to_thread(DockerTelemetry)
+            docker_collector = await asyncio.to_thread(DockerTelemetry)
 
             while not self.stop_event.is_set():
                 try:
-                    records = await asyncio.to_thread(
-                        collector.collect
-                    )
+                    records = []
+                    used_source = "docker"
+
+                    if source_mode in ("prometheus", "auto"):
+                        try:
+                            prom_records = await asyncio.to_thread(
+                                prom_collector.collect
+                            )
+                            if prom_records:
+                                records = prom_records
+                                used_source = "prometheus"
+                        except Exception as prom_exc:
+                            logger.debug(
+                                "Prometheus ingestion unavailable, falling back to Docker cgroup: %s",
+                                prom_exc,
+                            )
+
+                    if not records:
+                        records = await asyncio.to_thread(
+                            docker_collector.collect
+                        )
+                        used_source = "docker"
 
                     await asyncio.to_thread(
                         self._save_metrics,
@@ -98,7 +122,8 @@ class TelemetryWorker:
                     )
 
                     logger.info(
-                        "Telemetry cycle completed: %s containers",
+                        "Telemetry cycle completed via %s: %s containers",
+                        used_source,
                         len([
                             record for record in records
                             if "error" not in record
@@ -120,10 +145,11 @@ class TelemetryWorker:
                     pass
 
         finally:
-            if collector is not None:
-                await asyncio.to_thread(collector.close)
+            prom_collector.close()
+            if docker_collector is not None:
+                await asyncio.to_thread(docker_collector.close)
 
-            logger.info("Docker telemetry worker stopped")
+            logger.info("Telemetry worker stopped")
 
     def stop(self):
         self.stop_event.set()

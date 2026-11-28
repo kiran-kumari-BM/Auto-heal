@@ -2,8 +2,6 @@
 # Dedicated isolated target service for autonomous self-healing testing.
 # IMPORTANT: Does not touch or depend on RideNow Redis or PostgreSQL.
 
-version: "3.8"
-
 services:
   target-service:
     container_name: autoheal-target
@@ -25,7 +23,26 @@ services:
     networks:
       - autoheal-net
 
+  prometheus:
+    container_name: autoheal-prometheus
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    labels:
+      com.docker.compose.project: "autoheal"
+      com.docker.compose.service: "prometheus"
+      com.docker.compose.depends_on: "target-service:service_started:false"
+    depends_on:
+      - target-service
+    restart: unless-stopped
+    networks:
+      - autoheal-net
+
 networks:
   autoheal-net:
     name: autoheal_default
-    driver: bridge
+    external: true

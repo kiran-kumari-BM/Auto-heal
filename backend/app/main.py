@@ -5,6 +5,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+
+from app.adapters.docker.telemetry import DockerTelemetry
+from app.adapters.prometheus.telemetry import PrometheusTelemetry
 
 from app.api.v1.endpoints.analytics import router as analytics_router
 from app.api.v1.endpoints.approvals import router as approvals_router
@@ -133,3 +137,23 @@ def health_check():
         "status": "healthy",
         "service": "AutoHeal Control Plane",
     }
+
+
+@app.get("/metrics", response_class=PlainTextResponse, tags=["System"])
+def prometheus_metrics():
+    """
+    Prometheus exporter endpoint exposing live container cgroup metrics
+    so Prometheus can scrape all running host containers.
+    """
+    collector = None
+    try:
+        collector = DockerTelemetry()
+        records = collector.collect()
+        body = PrometheusTelemetry.format_prometheus_exposition(records)
+        return PlainTextResponse(
+            content=body,
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+    finally:
+        if collector is not None:
+            collector.close()
