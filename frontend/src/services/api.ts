@@ -220,4 +220,41 @@ export const deleteExternalTarget = async (id: number): Promise<void> => {
   await api.delete(`/api/v1/external-targets/${id}`);
 };
 
+export interface CompanyUser {
+  id: number;
+  company_name: string;
+  email: string;
+  role: string;
+}
+
+export const signupCompany = async (payload: {
+  company_name: string;
+  email: string;
+  password: string;
+  websites: Array<{
+    name: string;
+    metrics_url: string;
+    environment: string;
+    memory_limit_mb: number;
+  }>;
+}): Promise<{ token: string; user: CompanyUser; registered_websites: any[] }> => {
+  const res = await api.post('/api/v1/auth/signup', payload);
+  return res.data;
+};
+
+export const loginCompany = async (payload: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; user: CompanyUser }> => {
+  const res = await api.post('/api/v1/auth/login', payload);
+  return res.data;
+};
+
+export const getCurrentUser = async (token: string): Promise<CompanyUser> => {
+  const res = await api.get('/api/v1/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return res.data;
+};
+
 export default api;

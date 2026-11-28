@@ -13,12 +13,39 @@ import { Policies } from './pages/Policies';
 import { DemoLab } from './pages/DemoLab';
 import { Analytics } from './pages/Analytics';
 import { Settings } from './pages/Settings';
+import { Login } from './pages/Login';
+import { Signup } from './pages/Signup';
+import { useAuth } from './context/AuthContext';
+
+const RequireAuth: React.FC<{ children: React.ReactElement }> = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#060911] flex items-center justify-center text-cyan-400 font-mono text-xs">
+        Verifying organization session...
+      </div>
+    );
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+};
 
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<AppLayout />}>
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+        <Route
+          path="/"
+          element={
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          }
+        >
           <Route index element={<Overview />} />
           <Route path="infrastructure" element={<Infrastructure />} />
           <Route path="monitoring" element={<Monitoring />} />

@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "targets": [
+      "host.docker.internal:9898"
+    ],
+    "labels": {
+      "__scheme__": "http",
+      "__metrics_path__": "/metrics",
+      "container_name": "podinfo-demo",
+      "service": "podinfo-demo",
+      "environment": "production",
+      "target_type": "deployed_website"
+    }
+  }
+]

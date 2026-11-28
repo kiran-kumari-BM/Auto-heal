@@ -55,6 +55,13 @@ def run_migrations(target_engine=None):
                 conn.execute(text("ALTER TABLE container_metrics ADD COLUMN uptime_seconds FLOAT DEFAULT 0.0;"))
             if "container_state" not in metric_cols:
                 conn.execute(text("ALTER TABLE container_metrics ADD COLUMN container_state VARCHAR(50) DEFAULT 'running';"))
+
+        # Check external_targets table
+        res = conn.execute(text("PRAGMA table_info(external_targets)"))
+        ext_cols = {row[1] for row in res.fetchall()}
+        if ext_cols and "company_id" not in ext_cols:
+            conn.execute(text("ALTER TABLE external_targets ADD COLUMN company_id INTEGER;"))
+
         conn.commit()
 
 

@@ -347,10 +347,26 @@ class ContainerRecoveryLock(Base):
     )
 
 
+class CompanyUser(Base):
+    __tablename__ = "company_users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    company_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(50), default="admin", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
 class ExternalTarget(Base):
     __tablename__ = "external_targets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    company_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     metrics_url: Mapped[str] = mapped_column(String(1024), nullable=False)
     environment: Mapped[str] = mapped_column(String(50), default="production", nullable=False)

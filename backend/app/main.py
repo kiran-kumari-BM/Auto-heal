@@ -12,6 +12,7 @@ from app.adapters.prometheus.telemetry import PrometheusTelemetry
 from app.api.v1.endpoints.analytics import router as analytics_router
 from app.api.v1.endpoints.approvals import router as approvals_router
 from app.api.v1.endpoints.audit import router as audit_router
+from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.demo import router as demo_router
 from app.api.v1.endpoints.diagnosis import router as diagnosis_router
 from app.api.v1.endpoints.external_targets import router as external_targets_router
@@ -128,6 +129,7 @@ app.include_router(recovery_router, prefix="/api/v1")
 app.include_router(audit_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
 app.include_router(analytics_router, prefix="/api/v1")
+app.include_router(auth_router, prefix="/api/v1")
 app.include_router(external_targets_router, prefix="/api/v1")
 app.include_router(demo_router, prefix="/api/v1/demo", tags=["Demo Lab"])
 

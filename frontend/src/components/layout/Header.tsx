@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { RefreshCw, Activity, CheckCircle, WifiOff, Shield } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { RefreshCw, Activity, CheckCircle, WifiOff, Shield, LogOut } from 'lucide-react';
 import { useConnection } from '../../context/ConnectionContext';
+import { useAuth } from '../../context/AuthContext';
 
 const routeTitles: Record<string, { title: string; subtitle: string }> = {
   '/': { title: 'Fleet Overview', subtitle: 'Live infrastructure health and system vitals' },
@@ -20,7 +21,9 @@ const routeTitles: Record<string, { title: string; subtitle: string }> = {
 
 export const Header: React.FC = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { isConnected, latencyMs, lastChecked, triggerRefresh, checkStatus } = useConnection();
+  const { user, logout } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const currentRoute = routeTitles[location.pathname] || {
@@ -82,15 +85,31 @@ export const Header: React.FC = () => {
           <span className="font-mono text-[11px] hidden md:inline">Sync</span>
         </button>
 
-        {/* Operator Badge */}
+        {/* Operator / Company Badge */}
         <div className="flex items-center gap-2.5 pl-2 border-l border-slate-800">
           <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-cyan-600/40 to-blue-600/40 border border-cyan-500/30 flex items-center justify-center text-cyan-300 font-semibold text-xs shadow-inner">
             <Shield className="w-4 h-4 text-cyan-400" />
           </div>
           <div className="hidden lg:block text-left">
-            <div className="text-xs font-medium text-slate-200 leading-tight">SRE Admin</div>
-            <div className="text-[10px] text-cyan-400/80 font-mono">Autonomous Mode</div>
+            <div className="text-xs font-medium text-slate-200 leading-tight">
+              {user?.company_name || 'SRE Admin'}
+            </div>
+            <div className="text-[10px] text-cyan-400/80 font-mono">
+              {user?.email || 'Autonomous Mode'}
+            </div>
           </div>
+          {user && (
+            <button
+              onClick={() => {
+                logout();
+                navigate('/login');
+              }}
+              className="ml-1 p-1.5 rounded-lg bg-slate-800/60 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-slate-700/60 transition-colors cursor-pointer"
+              title="Sign Out"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
     </header>
