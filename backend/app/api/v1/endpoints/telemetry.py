@@ -1,13 +1,52 @@
 
-from fastapi import APIRouter, HTTPException, Query
+import json
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.adapters.docker.telemetry import DockerTelemetry
 from app.adapters.prometheus.telemetry import PrometheusTelemetry
+from app.database.database import SessionLocal
+from app.database.models import AuditEvent
 
 router = APIRouter(
     prefix="/telemetry",
     tags=["Telemetry"],
 )
+
+
+@router.post("/alertmanager/webhook")
+async def alertmanager_webhook(request: Request):
+    """Receive firing/resolved alert notifications from Prometheus Alertmanager."""
+    payload = await request.json()
+    alerts = payload.get("alerts", [])
+    session = SessionLocal()
+    try:
+        for alert in alerts:
+            labels = alert.get("labels", {})
+            annotations = alert.get("annotations", {})
+            alert_name = labels.get("alertname", "UnknownAlert")
+            status = alert.get("status", "firing")
+            container = labels.get("container_name", "unknown")
+
+            event = AuditEvent(
+                event_type=f"alertmanager_{status}",
+                actor="alertmanager",
+                target=container,
+                details=json.dumps({
+                    "alertname": alert_name,
+                    "status": status,
+                    "severity": labels.get("severity", "warning"),
+                    "summary": annotations.get("summary", ""),
+                    "description": annotations.get("description", ""),
+                }),
+                timestamp=datetime.now(timezone.utc),
+            )
+            session.add(event)
+        session.commit()
+        return {"received": len(alerts), "status": "ok"}
+    finally:
+        session.close()
 
 
 @router.get("/prometheus/status")

@@ -1,5 +1,5 @@
-# AutoHeal Controlled Demonstration Environment
-# Dedicated isolated target service for autonomous self-healing testing.
+# AutoHeal Controlled Demonstration & Observability Environment
+# Architecture: Docker Compose -> Node Exporter + Prometheus + Alertmanager + Grafana (PromQL)
 # IMPORTANT: Does not touch or depend on RideNow Redis or PostgreSQL.
 
 services:
@@ -23,6 +23,18 @@ services:
     networks:
       - autoheal-net
 
+  node-exporter:
+    container_name: autoheal-node-exporter
+    image: prom/node-exporter:latest
+    ports:
+      - "9100:9100"
+    labels:
+      com.docker.compose.project: "autoheal"
+      com.docker.compose.service: "node-exporter"
+    restart: unless-stopped
+    networks:
+      - autoheal-net
+
   prometheus:
     container_name: autoheal-prometheus
     image: prom/prometheus:latest
@@ -30,14 +42,54 @@ services:
       - "9090:9090"
     volumes:
       - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     labels:
       com.docker.compose.project: "autoheal"
       com.docker.compose.service: "prometheus"
-      com.docker.compose.depends_on: "target-service:service_started:false"
+      com.docker.compose.depends_on: "target-service:service_started:false,node-exporter:service_started:false,alertmanager:service_started:false"
     depends_on:
       - target-service
+      - node-exporter
+      - alertmanager
+    restart: unless-stopped
+    networks:
+      - autoheal-net
+
+  alertmanager:
+    container_name: autoheal-alertmanager
+    image: prom/alertmanager:latest
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./infrastructure/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    labels:
+      com.docker.compose.project: "autoheal"
+      com.docker.compose.service: "alertmanager"
+    restart: unless-stopped
+    networks:
+      - autoheal-net
+
+  grafana:
+    container_name: autoheal-grafana
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+    labels:
+      com.docker.compose.project: "autoheal"
+      com.docker.compose.service: "grafana"
+      com.docker.compose.depends_on: "prometheus:service_started:false"
+    depends_on:
+      - prometheus
     restart: unless-stopped
     networks:
       - autoheal-net

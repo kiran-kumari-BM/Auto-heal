@@ -1,0 +1,29 @@
+groups:
+  - name: autoheal_alerts
+    rules:
+      - alert: HighContainerCPU
+        expr: autoheal_container_cpu_percent > 80 or autoheal_process_cpu_percent > 80
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage detected on {{ $labels.container_name }}"
+          description: "CPU utilization exceeded 80% threshold (current value: {{ $value }}%)."
+
+      - alert: HighContainerMemory
+        expr: autoheal_container_memory_percent > 80
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "High Memory usage detected on {{ $labels.container_name }}"
+          description: "Memory utilization exceeded 80% threshold (current value: {{ $value }}%)."
+
+      - alert: TargetServiceDown
+        expr: up{job="autoheal-target"} == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "autoheal-target service is down"
+          description: "Prometheus failed to scrape autoheal-target:8001/metrics."
