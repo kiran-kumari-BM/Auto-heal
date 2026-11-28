@@ -783,8 +783,20 @@ class RecoveryController:
             if not is_ready_for_execution and approval.status != "pending":
                 failed_reasons.append(f"Approval #{approval.id} has terminal status '{approval.status}' and cannot be re-executed.")
 
-        # Compute Blast Radius
-        blast_radius = topology_service.calculate_blast_radius(container_name or "autoheal-target")
+        # Compute Blast Radius (gracefully degrade if Docker Engine is unreachable)
+        try:
+            blast_radius = topology_service.calculate_blast_radius(container_name or "autoheal-target")
+        except Exception as exc:
+            logger.warning("Blast radius calculation failed (Docker unavailable?): %s", exc)
+            blast_radius = {
+                "container_name": container_name or "autoheal-target",
+                "risk_level": "HIGH",
+                "direct_dependents": [],
+                "project_peers": [],
+                "shared_network_peers": [],
+                "critical_services_in_environment": [],
+                "summary": f"Unable to compute live blast radius: {exc}",
+            }
 
         can_execute = len(failed_reasons) == 0 and (approval is None or approval.status in ("approved", "pending"))
 
