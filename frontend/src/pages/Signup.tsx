@@ -79,7 +79,7 @@ export const Signup: React.FC = () => {
         password,
         websites: validWebsites,
       });
-      navigate('/infrastructure');
+      navigate('/applications');
     } catch (err: any) {
       setError(err.response?.data?.detail || err.message || 'Registration failed');
     } finally {

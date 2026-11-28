@@ -10,6 +10,7 @@ from app.adapters.docker.telemetry import DockerTelemetry
 from app.adapters.prometheus.telemetry import PrometheusTelemetry
 
 from app.api.v1.endpoints.analytics import router as analytics_router
+from app.api.v1.endpoints.applications import router as applications_router
 from app.api.v1.endpoints.approvals import router as approvals_router
 from app.api.v1.endpoints.audit import router as audit_router
 from app.api.v1.endpoints.auth import router as auth_router
@@ -19,6 +20,7 @@ from app.api.v1.endpoints.external_targets import router as external_targets_rou
 from app.api.v1.endpoints.history import router as history_router
 from app.api.v1.endpoints.incidents import router as incidents_router
 from app.api.v1.endpoints.infrastructure import router as infrastructure_router
+from app.api.v1.endpoints.otlp import router as otlp_router
 from app.api.v1.endpoints.policies import router as policies_router
 from app.api.v1.endpoints.recovery import router as recovery_router
 from app.api.v1.endpoints.telemetry import router as telemetry_router
@@ -130,6 +132,8 @@ app.include_router(audit_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
 app.include_router(analytics_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
+app.include_router(applications_router, prefix="/api/v1")
+app.include_router(otlp_router, prefix="/api/v1")
 app.include_router(external_targets_router, prefix="/api/v1")
 app.include_router(demo_router, prefix="/api/v1/demo", tags=["Demo Lab"])
 

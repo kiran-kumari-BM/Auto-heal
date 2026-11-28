@@ -14,11 +14,13 @@ import {
   Settings,
   ShieldCheck,
   FlaskConical,
+  Box,
 } from 'lucide-react';
 
 const navItems = [
   { name: 'Overview', to: '/', icon: LayoutDashboard },
   { name: 'Infrastructure', to: '/infrastructure', icon: Server },
+  { name: 'Applications', to: '/applications', icon: Box },
   { name: 'Monitoring', to: '/monitoring', icon: Activity },
   { name: 'Incidents', to: '/incidents', icon: AlertTriangle },
   { name: 'AI Diagnosis', to: '/diagnosis', icon: Brain },
@@ -57,7 +59,7 @@ export const Sidebar: React.FC = () => {
         <div className="px-3 pb-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider font-mono">
           Operations
         </div>
-        {navItems.slice(0, 4).map((item) => {
+        {navItems.slice(0, 5).map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
@@ -80,7 +82,7 @@ export const Sidebar: React.FC = () => {
         <div className="px-3 pt-5 pb-2 text-[11px] font-semibold text-slate-400 uppercase tracking-wider font-mono">
           Remediation & Governance
         </div>
-        {navItems.slice(4).map((item) => {
+        {navItems.slice(5).map((item) => {
           const Icon = item.icon;
           return (
             <NavLink

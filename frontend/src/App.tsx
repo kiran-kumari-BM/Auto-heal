@@ -12,6 +12,7 @@ import { AuditLogs } from './pages/AuditLogs';
 import { Policies } from './pages/Policies';
 import { DemoLab } from './pages/DemoLab';
 import { Analytics } from './pages/Analytics';
+import { Applications } from './pages/Applications';
 import { Settings } from './pages/Settings';
 import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
@@ -48,6 +49,7 @@ export const App: React.FC = () => {
         >
           <Route index element={<Overview />} />
           <Route path="infrastructure" element={<Infrastructure />} />
+          <Route path="applications" element={<Applications />} />
           <Route path="monitoring" element={<Monitoring />} />
           <Route path="incidents" element={<Incidents />} />
           <Route path="diagnosis" element={<Diagnosis />} />

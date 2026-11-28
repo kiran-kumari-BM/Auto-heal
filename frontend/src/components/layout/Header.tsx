@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 const routeTitles: Record<string, { title: string; subtitle: string }> = {
   '/': { title: 'Fleet Overview', subtitle: 'Live infrastructure health and system vitals' },
   '/infrastructure': { title: 'Docker Infrastructure', subtitle: 'Discovered containers, service topologies, and runtime status' },
+  '/applications': { title: 'Application Enrollment & OTLP', subtitle: 'Register apps, manage scoped ingestion tokens, and configure OpenTelemetry Collectors' },
   '/monitoring': { title: 'Telemetry & Metrics', subtitle: 'High-resolution CPU, memory, network, and disk I/O metrics' },
   '/incidents': { title: 'Incident Management', subtitle: 'Active anomalies, threshold violations, and resolution history' },
   '/diagnosis': { title: 'AI Root Cause Diagnosis', subtitle: 'Automated diagnostic engine and evidence analysis' },

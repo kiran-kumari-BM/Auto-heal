@@ -257,4 +257,51 @@ export const getCurrentUser = async (token: string): Promise<CompanyUser> => {
   return res.data;
 };
 
+const authHeader = () => {
+  const token = localStorage.getItem('autoheal_auth_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+export const listApplications = async () => {
+  const res = await api.get('/api/v1/applications', { headers: authHeader() });
+  return res.data;
+};
+
+export const enrollApplication = async (payload: {
+  name: string;
+  description: string;
+  technology: string;
+  environment: string;
+  metrics_enabled: boolean;
+  logs_enabled: boolean;
+  traces_enabled: boolean;
+}) => {
+  const res = await api.post('/api/v1/applications', payload, { headers: authHeader() });
+  return res.data;
+};
+
+export const rotateApplicationToken = async (appUid: string) => {
+  const res = await api.post(`/api/v1/applications/${appUid}/rotate-token`, {}, { headers: authHeader() });
+  return res.data;
+};
+
+export const revokeApplicationTokens = async (appUid: string) => {
+  const res = await api.post(`/api/v1/applications/${appUid}/revoke`, {}, { headers: authHeader() });
+  return res.data;
+};
+
+export const getApplicationTelemetry = async (appUid: string) => {
+  const res = await api.get(`/api/v1/applications/${appUid}/telemetry`, { headers: authHeader() });
+  return res.data;
+};
+
+export const testOtlpConnection = async (ingestionToken: string) => {
+  const res = await api.post(
+    '/api/v1/otlp/v1/metrics',
+    { cpu_percent: 18.5, memory_percent: 34.2, memory_usage_bytes: 179306496 },
+    { headers: { Authorization: `Bearer ${ingestionToken}` } }
+  );
+  return res.data;
+};
+
 export default api;

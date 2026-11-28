@@ -362,6 +362,7 @@ class CompanyUser(Base):
     )
 
 
+
 class ExternalTarget(Base):
     __tablename__ = "external_targets"
 
@@ -386,3 +387,57 @@ class ExternalTarget(Base):
 
 
 
+
+
+class Application(Base):
+    __tablename__ = "applications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    app_uid: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    organization_id: Mapped[int] = mapped_column(Integer, ForeignKey("company_users.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(String(1000), default="", nullable=False)
+    technology: Mapped[str] = mapped_column(String(100), nullable=False)
+    environment: Mapped[str] = mapped_column(String(50), default="Development", nullable=False)
+    metrics_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    logs_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    traces_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="pending_connection", nullable=False)
+    last_ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+
+class IngestionCredential(Base):
+    __tablename__ = "ingestion_credentials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    application_id: Mapped[int] = mapped_column(Integer, ForeignKey("applications.id"), nullable=False, index=True)
+    token_prefix: Mapped[str] = mapped_column(String(24), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class IngestedTelemetrySignal(Base):
+    __tablename__ = "ingested_telemetry_signals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    organization_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    application_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    signal_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    payload: Mapped[str] = mapped_column(Text, nullable=False)
+    timestamp: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+        index=True,
+    )
